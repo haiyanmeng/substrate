@@ -25,7 +25,10 @@
 # buf.yaml checks the protos under api/, internal/proto/, and pkg/proto/ with
 # buf's PACKAGE rules. Within a proto package, declarations may move between
 # .proto files, but messages, enums, services, RPCs, fields, enum values, and
-# reserved ranges cannot be deleted, renamed, renumbered, or retyped.
+# reserved ranges cannot be deleted, renamed, renumbered, or retyped. Preview
+# RPCs, preview fields, and types reachable only from them in substrate.ateapi.v1
+# are stripped from the baseline before comparison, since preview APIs are
+# outside the compatibility policy.
 #
 # The baseline is a release tag, including release candidates. Only protos
 # that shipped in a release can be in stored data or on a user's node. Main
@@ -83,8 +86,15 @@ else
   BASELINE="tag=${TAG}"
 fi
 
-# The input is the working tree, so an incompatible edit is reported before it
-# is ever committed. --against-config reads the baseline with the current
-# buf.yaml, so a baseline commit without one still builds.
+# Build the baseline into a Buf image using the current buf.yaml (so a baseline
+# commit without one still builds), strip preview-gated ateapi elements, and
+# compare the working tree against the GA-only baseline.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "${WORK_DIR}"' EXIT
+
 BIN="$("${ROOT}"/hack/run-tool.sh --print-bin-path buf)"
-"${BIN}" breaking --against ".git#${BASELINE}" --against-config buf.yaml
+"${BIN}" build ".git#${BASELINE}" --config buf.yaml -o "${WORK_DIR}/baseline.binpb"
+go -C "${ROOT}/tools/apitool" run . filter-preview \
+  --in "${WORK_DIR}/baseline.binpb" \
+  --out "${WORK_DIR}/baseline-ga.binpb"
+"${BIN}" breaking --against "${WORK_DIR}/baseline-ga.binpb"

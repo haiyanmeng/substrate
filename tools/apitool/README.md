@@ -51,3 +51,14 @@ each site build, writing to `site/assets/api-reference/`:
 ```bash
 go run . generate-docs --out-dir ../../site/assets/api-reference --releases-since v1.0.0
 ```
+
+## `filter-preview`
+
+Strips preview-gated RPCs, preview-gated fields, and types reachable only from
+them out of a binary `FileDescriptorSet` or Buf image for `substrate.ateapi.v1`,
+leaving other packages untouched. `hack/verify/proto-breaking.sh` runs it on the
+baseline release image before calling `buf breaking`.
+
+```bash
+go run . filter-preview --in baseline.binpb --out baseline-ga.binpb
+```

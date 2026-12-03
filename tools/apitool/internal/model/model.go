@@ -327,11 +327,11 @@ func Build(ctx context.Context, source string) (*API, error) {
 	if len(files) != 1 {
 		return nil, fmt.Errorf("expected exactly one compiled file, got %d", len(files))
 	}
-	return fromDescriptor(files[0])
+	return FromDescriptor(files[0])
 }
 
-// fromDescriptor walks fd into an API.
-func fromDescriptor(fd protoreflect.FileDescriptor) (*API, error) {
+// FromDescriptor walks fd into an API.
+func FromDescriptor(fd protoreflect.FileDescriptor) (*API, error) {
 	api := &API{}
 
 	services := fd.Services()
