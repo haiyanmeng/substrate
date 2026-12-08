@@ -2932,9 +2932,12 @@ type WorkerAssignment struct {
 	// +k8s:update=NoModify
 	WorkerSpiffeId string `protobuf:"bytes,10,opt,name=worker_spiffe_id,json=workerSpiffeId,proto3" json:"worker_spiffe_id,omitempty"`
 	// actor_activation_uid identifies the Actor's current activation on this
-	// Worker. Each Run or Restore call starts an activation with a new UUID. The
-	// field is empty until the Actor becomes RUNNING and for activations started
-	// by an older API server.
+	// Worker. Each Run or Restore call starts an activation with a new UUID.
+	//
+	// Left empty in v1.1 so v1.0.x replicas do not reject read-modify-write
+	// UpdateActor requests during upgrades or rollbacks. Populated in v1.2 once
+	// the Actor becomes RUNNING, and empty for activations started by an older
+	// API server.
 	//
 	// +k8s:optional
 	// +k8s:format=k8s-uuid

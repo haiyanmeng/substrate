@@ -998,9 +998,11 @@ func TestDeleteActor_RestoreFailedDetachesVolume(t *testing.T) {
 // actor becomes RUNNING with a worker assignment to the node a worker and is
 // otherwise unchanged. That worker's allocation goes to one actor, with one
 // assignment for this actor. The node a atelet received exactly one Restore,
-// from the template's golden snapshot, with an activation UID the worker
-// assignment names, and runs exactly this actor's sandbox. Node b's atelet received no calls, and object storage is
-// unchanged. The resume retries while ate-api catches up.
+// from the template's golden snapshot, with an activation UID, and runs
+// exactly this actor's sandbox. The worker assignment leaves
+// actor_activation_uid empty in v1.1 for v1.0.x update compatibility. Node b's
+// atelet received no calls, and object storage is unchanged. The resume
+// retries while ate-api catches up.
 func TestResumeActor(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -1040,7 +1042,6 @@ func TestResumeActor(t *testing.T) {
 	wantActor := mutated(actorBefore, func(a *ateapi.Actor) {
 		a.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		a.Status.WorkerAssignment = workerAssignment(w)
-		a.Status.WorkerAssignment.ActorActivationUid = restore.GetActivationUid()
 		a.Status.AssignedNode = w.Node.Name
 	})
 	if diff := cmp.Diff(wantActor, got, protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
@@ -1310,7 +1311,7 @@ func TestResumeActor_FromSuspended(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(w)
 		a.Status.AssignedNode = w.Node.Name
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	restore := onlyCall[*ateletpb.RestoreRequest](t, rec)
@@ -1353,7 +1354,7 @@ func TestResumeActor_FromAsyncSuspended(t *testing.T) {
 		a.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		a.Status.WorkerAssignment = workerAssignment(w)
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	restore := onlyCall[*ateletpb.RestoreRequest](t, rec)
@@ -1441,7 +1442,7 @@ func TestResumeActor_DetachesFromFullNode(t *testing.T) {
 		uploaded.Locality = ""
 		uploaded.DurableSnapshot.State = ateapi.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	assertCalls(t, recA, harness.AteletDetachActor)
@@ -1498,7 +1499,7 @@ func TestResumeActor_WorkerFull(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(w)
 		a.Status.AssignedNode = w.Node.Name
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 }
@@ -1546,7 +1547,7 @@ func TestResumeActor_WorkerDraining(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(fresh)
 		a.Status.AssignedNode = fresh.Node.Name
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 }
@@ -1589,7 +1590,7 @@ func TestResumeActor_WorkerRemoved(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(fresh)
 		a.Status.AssignedNode = fresh.Node.Name
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 }
@@ -1617,7 +1618,7 @@ func TestResumeActor_Retry(t *testing.T) {
 		a.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		a.Status.WorkerAssignment.WorkerEpoch = w.Epoch
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff(workerBefore, h.GetWorker(w), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
@@ -1780,7 +1781,7 @@ func TestResumeActor_WithVolume(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(w)
 		a.Status.AssignedNode = w.Node.Name
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID, ignoreExternalVolumeRecord); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreExternalVolumeRecord); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	wantVolumes := []harness.Volume{{ID: "vol-" + volumeName, Name: volumeName, AttachedTo: []string{node.Name}}}
@@ -1920,7 +1921,7 @@ func TestResumeActor_VolumeAttachFails(t *testing.T) {
 		a.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		a.Status.WorkerAssignment.WorkerEpoch = w.Epoch
 	})
-	if diff := cmp.Diff(wantRetried, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID, ignoreExternalVolumeRecord); diff != "" {
+	if diff := cmp.Diff(wantRetried, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreExternalVolumeRecord); diff != "" {
 		t.Errorf("actor after the retry (-want +got):\n%s", diff)
 	}
 	wantVolumes := []harness.Volume{{ID: "vol-" + volumeName, Name: volumeName, AttachedTo: []string{node.Name}}}
@@ -2145,7 +2146,7 @@ func TestResumeActor_WithVolumeOnAnotherNode(t *testing.T) {
 		uploaded.Locality = ""
 		uploaded.DurableSnapshot.State = ateapi.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED
 	})
-	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(want, resp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	volumeName := "substrate-" + actor.GetMetadata().GetUid() + "-data"
@@ -3937,7 +3938,7 @@ func TestActorLifecycle_WithExternalVolumeClass(t *testing.T) {
 			ExternalVolume: resumedVols[0].GetExternalVolume(),
 		}}
 	})
-	if diff := cmp.Diff(wantResumed, resumeResp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(wantResumed, resumeResp.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	ev, err := h.Control.GetExternalVolume(t.Context(), &ateapi.GetExternalVolumeRequest{
@@ -4136,7 +4137,7 @@ func TestActorLifecycle_DeleteExternalVolumeClassAfterProvisioning(t *testing.T)
 		a.Status.WorkerAssignment = workerAssignment(w)
 		a.Status.AssignedNode = w.Node.Name
 	})
-	if diff := cmp.Diff(wantSecond, secondResume.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(wantSecond, secondResume.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor after class delete (-want +got):\n%s", diff)
 	}
 	ev, err := h.Control.GetExternalVolume(t.Context(), &ateapi.GetExternalVolumeRequest{
@@ -4249,7 +4250,7 @@ func TestSuspendAndResumeActor_RequiredCapabilities(t *testing.T) {
 		a.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		a.Status.WorkerAssignment = workerAssignment(w)
 	})
-	if diff := cmp.Diff(wantResumed, resumed.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(wantResumed, resumed.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed actor (-want +got):\n%s", diff)
 	}
 	assertCalls(t, rec, harness.AteletRestore)

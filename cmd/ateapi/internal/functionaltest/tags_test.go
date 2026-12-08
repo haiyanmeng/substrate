@@ -844,7 +844,7 @@ func TestCreateTag_PreservesSnapshotCapabilities(t *testing.T) {
 		a.Status.WorkerAssignment = workerAssignment(w)
 		a.Status.AssignedNode = w.Node.Name
 	})
-	if diff := cmp.Diff(wantResumed, resumed.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreActivationUID); diff != "" {
+	if diff := cmp.Diff(wantResumed, resumed.GetActor(), protocmp.Transform(), ignoreVersion, ignoreUpdateTime); diff != "" {
 		t.Errorf("resumed clone actor (-want +got):\n%s", diff)
 	}
 	assertCalls(t, rec, harness.AteletRestore)

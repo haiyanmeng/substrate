@@ -131,12 +131,11 @@ func (w *ActorWorkflow) ResumeActor(ctx context.Context, actorRef resources.Acto
 		return nil, false, err
 	}
 	var workerEpoch int64
-	var activationUID string
-	if tele, workerEpoch, activationUID, err = w.ensureAteletRestored(leaseCtx, actorRef, actor, actorTemplate, volumes, volumePublishContexts); err != nil {
+	if tele, workerEpoch, err = w.ensureAteletRestored(leaseCtx, actorRef, actor, actorTemplate, volumes, volumePublishContexts); err != nil {
 		return nil, false, err
 	}
 	var running *ateapi.Actor
-	if running, err = w.finalizeRunning(leaseCtx, actorRef, workerEpoch, activationUID); err != nil {
+	if running, err = w.finalizeRunning(leaseCtx, actorRef, workerEpoch); err != nil {
 		return nil, false, err
 	}
 	actor = running
@@ -767,25 +766,25 @@ func checkVolumesAttachable(volumes []actorVolume) error {
 // restoring snapshotToResume, or cold-booting from the template spec when the
 // actor has no snapshot. Each call starts a new activation, including when a
 // workflow re-enters after losing the previous call's response.
-func (w *ActorWorkflow) ensureAteletRestored(ctx context.Context, actorRef resources.ActorRef, actor *ateapi.Actor, actorTemplate *ateapi.ActorTemplate, volumes []actorVolume, volumePublishContexts map[string]map[string]string) (tele restoreTelemetry, workerEpoch int64, activationUID string, err error) {
+func (w *ActorWorkflow) ensureAteletRestored(ctx context.Context, actorRef resources.ActorRef, actor *ateapi.Actor, actorTemplate *ateapi.ActorTemplate, volumes []actorVolume, volumePublishContexts map[string]map[string]string) (tele restoreTelemetry, workerEpoch int64, err error) {
 	ctx, done := stepSpan(ctx, "CallAteletRestore")
 	defer func() { err = done(err) }()
 
 	// A re-entered resume skips assignWorkerAttempt, which checks this too.
 	if err := checkSnapshotUpload(actorRef, actor); err != nil {
-		return tele, 0, "", err
+		return tele, 0, err
 	}
 
 	assignment := actor.GetStatus().GetWorkerAssignment()
 	ateletConn, err := w.dialer.DialForAteletOnNode(assignment.GetNodeName())
 	if err != nil {
-		return tele, 0, "", err
+		return tele, 0, err
 	}
 	client := ateletpb.NewAteletClient(ateletConn)
 
 	workloadSpec, err := workloadSpecFromActorTemplate(actorTemplate, volumes, volumePublishContexts)
 	if err != nil {
-		return tele, 0, "", err
+		return tele, 0, err
 	}
 	egressGateway := w.egressGateway()
 
@@ -798,7 +797,7 @@ func (w *ActorWorkflow) ensureAteletRestored(ctx context.Context, actorRef resou
 	// The assignment is what the next checkpoint is stamped from, so it is also
 	// what decides how this restore runs.
 	sandboxRuntime := toAteletSandboxRuntime(assignment.GetSandboxRuntime())
-	activationUID = uuid.NewString()
+	activationUID := uuid.NewString()
 
 	// New actor without any existing snapshots to restore from.
 	if snap == nil {
@@ -820,9 +819,9 @@ func (w *ActorWorkflow) ensureAteletRestored(ctx context.Context, actorRef resou
 		}
 		resp, err := client.Run(ctx, req)
 		if err != nil {
-			return tele, 0, "", handleAteletError(ctx, w.store, actorRef, ateattr.OperationResume, "Run", false, err)
+			return tele, 0, handleAteletError(ctx, w.store, actorRef, ateattr.OperationResume, "Run", false, err)
 		}
-		return tele, resp.GetWorkerEpoch(), activationUID, nil
+		return tele, resp.GetWorkerEpoch(), nil
 	}
 
 	slog.InfoContext(ctx, "Actor has snapshot; Restoring from snapshot", slog.String("snapshot_uuid", snap.GetUuid()))
@@ -880,11 +879,11 @@ func (w *ActorWorkflow) ensureAteletRestored(ctx context.Context, actorRef resou
 			slog.LogAttrs(ctx, slog.LevelError, "Setting Actor to crashed due to Atelet error",
 				append(ateattr.ActorRefLogAttrs(actorRef), slog.Any("err", err))...)
 			message := fmt.Sprintf("%s: %s", crashMessageLocalSnapshotNodeGone, ateletCrashMessage("Restore", err))
-			return tele, 0, "", crashActorAndFail(ctx, w.store, actorRef, ateattr.OperationResume, message)
+			return tele, 0, crashActorAndFail(ctx, w.store, actorRef, ateattr.OperationResume, message)
 		}
-		return tele, 0, "", handleAteletError(ctx, w.store, actorRef, ateattr.OperationResume, "Restore", false, err)
+		return tele, 0, handleAteletError(ctx, w.store, actorRef, ateattr.OperationResume, "Restore", false, err)
 	}
-	return tele, resp.GetWorkerEpoch(), activationUID, nil
+	return tele, resp.GetWorkerEpoch(), nil
 }
 
 // logRuntimeFallback records a resume that restores without memory state
@@ -906,7 +905,7 @@ func (w *ActorWorkflow) egressGateway() *ateletpb.EgressGateway {
 }
 
 // finalizeRunning re-reads the actor for a fresh version and commits RUNNING,
-// stamped with the worker process's epoch and the actor's activation UUID.
+// stamped with the worker process's epoch.
 //
 // The worker process registered that epoch, with its pod IPs, before it took
 // the workload. If it is still the Worker's registered epoch, the Actor is
@@ -914,7 +913,7 @@ func (w *ActorWorkflow) egressGateway() *ateletpb.EgressGateway {
 // started did not carry. If a later epoch is registered, that process has exited and taken
 // the sandbox with it, so RUNNING is not committed: the error is Unavailable,
 // and the retried resume restores the Actor on the current process.
-func (w *ActorWorkflow) finalizeRunning(ctx context.Context, actorRef resources.ActorRef, workerEpoch int64, activationUID string) (_ *ateapi.Actor, err error) {
+func (w *ActorWorkflow) finalizeRunning(ctx context.Context, actorRef resources.ActorRef, workerEpoch int64) (_ *ateapi.Actor, err error) {
 	ctx, done := stepSpan(ctx, "FinalizeRunning")
 	defer func() { err = done(err) }()
 
@@ -945,7 +944,9 @@ func (w *ActorWorkflow) finalizeRunning(ctx context.Context, actorRef resources.
 	storedActor, err := w.store.UpdateActor(ctx, actorRef, store.PreconditionFrom(latestActor), func(toUpdate *ateapi.Actor) error {
 		toUpdate.Status.State = ateapi.ActorState_ACTOR_STATE_RUNNING
 		toUpdate.Status.WorkerAssignment.WorkerEpoch = workerEpoch
-		toUpdate.Status.WorkerAssignment.ActorActivationUid = activationUID
+		// Leave ActorActivationUid empty in v1.1 so v1.0.x replicas do not
+		// reject UpdateActor requests with an unknown status field during
+		// rolling upgrades or rollbacks.
 		toUpdate.Status.WorkerAssignment.WorkerPodIps = slices.Clone(worker.GetStatus().GetIps())
 		// The workload already runs, so a record that can't take the upload
 		// doesn't hold the actor in RESUMING. The next suspend prunes the entry.
